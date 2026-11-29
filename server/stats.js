@@ -1,13 +1,16 @@
 // This computer's CPU, memory, disk and network use, one reading a second, the
 // last minute kept. Windows: one typeperf.exe (part of Windows) streams its
-// performance counters, the ones Task Manager shows. Elsewhere, or where typeperf
-// cannot run, Node's own CPU and memory figures. No dependencies.
+// performance counters, the ones Task Manager shows. Elsewhere, or while typeperf
+// gives none, Node's own CPU and memory figures. No dependencies.
 'use strict'
 const os = require('os')
 const readline = require('readline')
 const { spawn } = require('child_process')
 
 const KEEP = 60
+// A busy computer can keep typeperf silent for many seconds, at its start or later:
+// past this long without a row, Node's figures stand in until the next one.
+const SILENT_MS = 3000
 const r = String.raw
 // ponytail: English counter names, so Windows in another language shows CPU and
 // memory only; look the names up by index (perflib) if anyone needs the rest.
@@ -50,8 +53,8 @@ function reading(header, row, baseMhz) {
 }
 
 // Calls onSample(history) after each reading, between start() and stop().
-function createSampler(onSample, command = 'typeperf') {
-  let history = [], child = null, timer = null
+function createSampler(onSample, command = 'typeperf', args = [...COUNTERS, '-si', '1']) {
+  let history = [], child = null, timer = null, lastRow = 0
 
   const push = s => {
     const memTotal = os.totalmem()
@@ -59,7 +62,7 @@ function createSampler(onSample, command = 'typeperf') {
     onSample(history)
   }
 
-  // CPU and memory from Node: busy time since the last reading.
+  // CPU and memory from Node, while typeperf is silent: busy time since the last second.
   function basic() {
     const times = () => os.cpus().reduce((t, c) => {
       const all = Object.values(c.times).reduce((a, b) => a + b, 0)
@@ -70,19 +73,18 @@ function createSampler(onSample, command = 'typeperf') {
       const now = times(), all = now.all - was.all
       const cpu = all > 0 ? clamp(100 * (1 - (now.idle - was.idle) / all)) : null
       was = now
-      push({ cpu, ghz: null, disks: [], nets: [] })
+      if (Date.now() - lastRow > SILENT_MS) push({ cpu, ghz: null, disks: [], nets: [] })
     }, 1000)
   }
 
   function start() {
-    if (child || timer) return
+    if (timer) return
     history = []
-    if (process.platform !== 'win32') return basic()
-    const mine = child = spawn(command, [...COUNTERS, '-si', '1'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
-    // It could not start, or it ended by itself: carry on with the basic readings.
-    const ended = () => { if (child === mine) { child = null; basic() } }
-    mine.on('error', ended)
-    mine.on('exit', ended)
+    lastRow = 0
+    basic()
+    if (process.platform !== 'win32') return
+    const mine = child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    mine.on('error', () => {}) // it could not start: Node's figures carry on
     const baseMhz = os.cpus()[0]?.speed
     let header = null
     readline.createInterface({ input: mine.stdout }).on('line', line => {
@@ -90,7 +92,7 @@ function createSampler(onSample, command = 'typeperf') {
       if (!row || child !== mine) return
       if (!header) { header = row; return }
       const s = reading(header, row, baseMhz)
-      if (s) push(s)
+      if (s) { lastRow = Date.now(); push(s) }
     })
   }
 

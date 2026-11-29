@@ -177,7 +177,11 @@ const el = (tag, attrs = {}, text) => {
 }
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '')
 const short = m => (m || '').replace(/^claude-/, '')
-const secs = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s` }
+const secs = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` }
+// When the session started. Snapshots from before 0.4.0 have 0: their earliest recorded activity.
+const startOf = s => s.flow.nodes.find(n => n.id === 'main').startedAt || Math.min(s.updatedAt, ...s.flow.nodes.map(n => n.startedAt).filter(Boolean), ...s.flow.events.map(e => e.at))
+// A card's second line: time and cost first, since a long line is cut off at the end.
+const cardMeta = (n, run, time, model) => [time, run && `$${run.usd.toFixed(2)}`, run && `${model} ${run.effort || ''}`.trim(), n.type].filter(Boolean).join(' · ')
 const ktok = n => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 const pct = c => Math.round(c.tokens / c.window * 100)
 // Context fill: green, then amber from 70%, red from 85% (auto-compact nears).
@@ -385,7 +389,7 @@ function draw(fresh) {
     Object.assign(c, { tx: p.x, ty: p.y, ts: 1, to: live ? 1 : 0.55, meta: p })
     const run = snap.runs[n.id], color = COLOR[n.status] || '#6b7280'
     const [halo, box, dot, name, metaT, doingT, title, chipG] = c.g.children
-    const meta = [n.type, run && `${short(run.model)} ${run.effort || ''}`.trim(), run && `$${run.usd.toFixed(2)}`, secs((n.endedAt || now) - n.startedAt)].filter(Boolean).join(' · ')
+    const meta = cardMeta(n, run, secs((n.endedAt || now) - n.startedAt), short(run?.model))
     const line = n.doing || (n.output ? n.output.replace(/\s+/g, ' ') : n.status)
     // One burst of the halo when a live agent finishes.
     const flash = c.status !== n.status && LIVE.has(c.status) && !live
@@ -771,6 +775,7 @@ function footer() { if (!snap) return; ({ timeline, transcript, files, agents, c
 function apply(s) {
   const first = !snap
   snap = s
+  byId('main').startedAt = startOf(s)
   const f = s.flow
   const live = f.nodes.filter(n => n.id !== 'main' && LIVE.has(n.status)).length
   const done = f.nodes.filter(n => n.status === 'completed').length

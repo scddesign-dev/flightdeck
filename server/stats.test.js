@@ -72,3 +72,18 @@ test('without the counters it still samples CPU and memory', { timeout: 15000 },
   assert.ok(last.memTotal > 0)
   assert.deepStrictEqual([last.ghz, last.disks, last.nets], [null, [], []])
 })
+
+// A busy computer can keep typeperf silent for many seconds: this stands in for
+// it with a program that runs and prints nothing.
+test('while the counters are silent it still samples CPU and memory', { timeout: 8000 }, async () => {
+  let s
+  const silent = [process.execPath, ['-e', 'setTimeout(() => {}, 20000)']]
+  await new Promise(resolve => {
+    s = createSampler(h => { if (h.length >= 2) resolve() }, ...silent)
+    s.start()
+  })
+  const last = s.history().at(-1)
+  s.stop()
+  assert.ok(last.cpu >= 0 && last.cpu <= 100, `cpu ${last.cpu}`)
+  assert.ok(last.memTotal > 0)
+})

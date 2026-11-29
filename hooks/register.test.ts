@@ -14,6 +14,7 @@ const base = (on: any, platform = 'windows', isHosted = false) => {
   on('session.cwd', () => ({ value: 'C:/repo' }))
   on('session.info', () => ({ value: { transcriptPath: '', platform, isHosted } }))
   on('agent.list', () => ({ value: [] }))
+  on('session.usage', () => ({ value: { startedAt: 500, context: {}, rateLimits: {} } }))
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA } }))
   // Timers fire as soon as they are asked: a queued snapshot write lands at once.
   on('clock.after', () => ({ value: undefined }))
@@ -55,6 +56,8 @@ test('spawns, messages, tool calls and outputs reach the snapshot in the data fo
   expect(last.path.split(String.fromCharCode(92)).join('/')).toBe(`${DATA}/live/sid-1.json`)
   const s = JSON.parse(last.text)
   expect(s.session).toEqual({ id: 'sid-1', cwd: 'C:/repo' })
+  // The session's own start, not 1970: the Timeline's left edge and main's time.
+  expect(s.flow.nodes.find((n: any) => n.id === 'main').startedAt).toBe(500)
   const ev = s.flow.events.map((e: any) => `${e.kind}:${e.agent}>${e.to ?? e.tool}${e.ok === false ? '!' : ''}`)
   expect(ev).toEqual([
     'spawn:main>a1', 'spawn:a1>a2', 'msg:a1>a2',

@@ -49,8 +49,10 @@ function queueSnapshot($: EngineInterface) {
 }
 
 async function writeSnapshot($: EngineInterface) {
-  const [id, cwd, f, all, now, dir] = await Promise.all([$.session.id(), $.session.cwd(), read($, flow), read($, runs), $.clock.now(), liveDir($)])
-  await $.fs.write(`${dir}/${id}.json`, snapshot(f, all, { id, cwd }, now))
+  const [id, cwd, f, all, now, dir, usage] = await Promise.all([$.session.id(), $.session.cwd(), read($, flow), read($, runs), $.clock.now(), liveDir($), $.session.usage()])
+  // The flow is made before any clock can be read, so main's start is set here.
+  const nodes = f.nodes.map(n => (n.id === MAIN ? { ...n, startedAt: usage.startedAt } : n))
+  await $.fs.write(`${dir}/${id}.json`, snapshot({ ...f, nodes }, all, { id, cwd }, now))
 }
 
 // The command that starts the server detached, so it outlives this session and

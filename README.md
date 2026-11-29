@@ -12,7 +12,7 @@ A live graph of your Claude Code agents, in your browser. See who spawned whom, 
 - **Context**: the Timeline shows how full the session's context window is, and a small fill bar for each agent: green, amber from 70%, red from 85%. These are local readings; they make no model request.
 - **Context tab**: the session's window as `/context` breaks it down: the grid, each category's tokens and share, and the heaviest memory files, MCP tools, custom agents, skills and system tools. It is estimated locally, as `/context` does, and refreshed when the window's fill changes; it makes no request. Click the Timeline's Context strip to open it.
 - **Agents**: every agent in a table, running ones first, coloured by outcome (blue running, green succeeded, red failed or killed), with model, time, tokens, context fill and cost.
-- **Computer resources**: a panel over the graph shows this computer's CPU, memory, disk activity and network traffic, each with a graph of the last minute, as Task Manager shows them. **PC: on/off** hides it. Disk, network and CPU speed need Windows in English; elsewhere it shows CPU and memory.
+- **Computer resources**: a panel over the graph shows this computer's CPU, memory, disk activity and network traffic, each with a graph of the last minute, as Task Manager shows them. **PC: on/off** hides it. Disk, network and CPU speed need Windows in English; elsewhere, or while a busy computer keeps those counters waiting, it shows CPU and memory.
 - **Every session**: one page serves every session on the machine, and you pick one from the Session list.
 
 ## Install
