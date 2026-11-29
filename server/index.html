@@ -38,6 +38,14 @@
   #empty { position: absolute; inset: auto 0 16px 0; text-align: center; color: var(--dim); pointer-events: none; }
   #empty[hidden] { display: none; }
   #tools { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+  /* this computer's resources, over the graph; clicks and drags go through to it */
+  #pc { position: absolute; left: 10px; top: 10px; width: 224px; max-height: calc(100% - 20px); overflow: hidden; padding: 4px 10px; background: #161a21e6; border: 1px solid var(--line); border-radius: 8px; pointer-events: none; }
+  #pc[hidden] { display: none; }
+  .res { display: flex; gap: 10px; align-items: center; padding: 5px 0; }
+  .res svg { flex: none; background: #0d0f13; border: 1px solid var(--line); border-radius: 3px; }
+  .res div { min-width: 0; }
+  .res b, .res span { display: block; font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res span { color: var(--dim); font-size: 11px; }
   aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px; }
   aside h2 { font-size: 14px; margin: 0 0 4px; }
   aside h3 { font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 4px; }
@@ -134,7 +142,8 @@
       <linearGradient id="cardfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2634"/><stop offset="1" stop-color="#161a22"/></linearGradient>
     </defs><g id="world"><g id="edges"></g><g id="nodes"></g><g id="fx"></g></g></svg>
     <div id="empty">No agents yet in this session. They appear here as they are spawned.</div>
-    <div id="tools"><button id="zin" aria-label="Zoom in" title="Zoom in">+</button><button id="zout" aria-label="Zoom out" title="Zoom out">&minus;</button><button id="fit" title="Fit the graph to the window and follow it">Fit</button><button id="follow" aria-pressed="true" title="Keep the graph fitted as it grows">Follow: on</button></div>
+    <div id="pc" role="group" aria-label="This computer's resources, last minute" hidden></div>
+    <div id="tools"><button id="pcbtn" title="Show or hide this computer's CPU, memory, disk and network">PC: on</button><button id="zin" aria-label="Zoom in" title="Zoom in">+</button><button id="zout" aria-label="Zoom out" title="Zoom out">&minus;</button><button id="fit" title="Fit the graph to the window and follow it">Fit</button><button id="follow" aria-pressed="true" title="Keep the graph fitted as it grows">Follow: on</button></div>
   </div>
   <aside id="details"><p class="muted">Click an agent for its prompt, tool calls, messages and output.</p></aside>
 </main>
@@ -198,11 +207,56 @@ function connect(id) {
   params.set('session', id); history.replaceState(null, '', '?' + params)
   es = new EventSource('/stream?session=' + encodeURIComponent(id))
   es.onopen = () => setLive(true)
-  es.onerror = () => setLive(false)
+  es.onerror = () => { setLive(false); resources([]) } // no readings: no stale panel
+  es.addEventListener('stats', m => resources(JSON.parse(m.data)))
   es.onmessage = m => { try { apply(JSON.parse(m.data)) } catch (err) { console.error(err) } }
 }
 function setLive(on) { $('live').classList.toggle('on', on); $('live').lastElementChild.textContent = on ? 'live' : 'reconnecting' }
 $('session').onchange = e => connect(e.target.value)
+
+// --- this computer's resources: the last minute, a reading a second -----------
+let pcOn = localStorage.getItem('pc') !== 'off', stats = []
+const rate = bytes => { const k = bytes * 8 / 1000; return k >= 1e6 ? `${(k / 1e6).toFixed(1)} Gbps` : k >= 1000 ? `${(k / 1000).toFixed(1)} Mbps` : `${Math.round(k)} Kbps` }
+// One row: its values (null where unknown) drawn against max, newest at the right.
+function resource(name, lines, color, values, max) {
+  const w = 60, h = 38, svg = el('svg', { width: w, height: h, 'aria-hidden': 'true' })
+  const pts = values.map((v, i) => v == null ? null : [w - (values.length - 1 - i) * w / 59, h - 1 - v / max * (h - 3)]).filter(Boolean)
+  if (pts.length > 1) {
+    const line = pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' L')
+    svg.append(el('path', { d: `M${pts[0][0].toFixed(1)},${h} L${line} L${w},${h} Z`, fill: color, opacity: 0.2 }),
+      el('path', { d: `M${line}`, fill: 'none', stroke: color, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }))
+  }
+  const d = el('div', { class: 'res' }), text = el('div')
+  text.append(el('b', {}, name), ...lines.map(l => el('span', {}, l)))
+  d.append(svg, text)
+  return d
+}
+function resources(list) {
+  stats = list
+  const now = list[list.length - 1]
+  $('pc').hidden = !pcOn || !now
+  if ($('pc').hidden) return
+  const gb = n => (n / 2 ** 30).toFixed(1)
+  const p = n => (n == null ? '-' : `${Math.round(n)}%`)
+  const rows = [
+    resource('CPU', [p(now.cpu) + (now.ghz ? ` ${now.ghz.toFixed(2)} GHz` : '')], '#3987e5', list.map(s => s.cpu), 100),
+    resource('Memory', [`${gb(now.memUsed)}/${gb(now.memTotal)} GB (${p(now.memUsed / now.memTotal * 100)})`], '#199e70', list.map(s => s.memUsed), now.memTotal),
+  ]
+  for (const d of now.disks) rows.push(resource(`Disk ${d.name}`, [p(d.pct)], '#9085e9', list.map(s => s.disks.find(x => x.name === d.name)?.pct), 100))
+  // The adapter that moved the most in the last minute; its graph is sent + received,
+  // against its own peak (at least 100 Kbps, so an idle line stays low).
+  const flowOf = name => list.map(s => { const n = s.nets.find(x => x.name === name); return n ? n.sent + n.recv : null })
+  const total = name => flowOf(name).reduce((t, v) => t + (v || 0), 0)
+  const net = [...now.nets].sort((a, b) => total(b.name) - total(a.name))[0]
+  if (net) {
+    const values = flowOf(net.name)
+    rows.push(resource('Network', [net.name, `S: ${rate(net.sent)} R: ${rate(net.recv)}`], '#d55181', values, Math.max(12500, ...values)))
+  }
+  $('pc').replaceChildren(...rows)
+}
+function setPc(on) { pcOn = on; localStorage.setItem('pc', on ? 'on' : 'off'); $('pcbtn').textContent = `PC: ${on ? 'on' : 'off'}`; $('pcbtn').setAttribute('aria-pressed', on); resources(stats) }
+$('pcbtn').onclick = () => setPc(!pcOn)
+setPc(pcOn)
 
 // --- layout -------------------------------------------------------------------
 // Finished agents stay on the graph for LINGER ms (their return pulse plays), then

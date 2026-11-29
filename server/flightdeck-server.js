@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Flightdeck server: serves the browser page and streams each session's snapshot
-// file (written by the flightdeck plugin) to it over server-sent events.
+// file (written by the flightdeck plugin) to it over server-sent events, with
+// this computer's resource use (stats.js) as "stats" events while a page is open.
 // No dependencies. Usage: node flightdeck-server.js <port> <snapshot dir>
 'use strict'
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
+const { createSampler } = require('./stats')
 
 const PORT = Number(process.argv[2]) || 4123
 const DIR = process.argv[3]
@@ -18,6 +20,12 @@ const POLL_MS = 250
 
 let clients = 0
 let lastSeen = Date.now()
+// Every open page's stream; sampling runs only while there is one.
+const pages = new Set()
+const sampler = createSampler(history => {
+  const msg = `event: stats\ndata: ${JSON.stringify(history)}\n\n`
+  for (const res of pages) res.write(msg)
+})
 
 const fileOf = id => (/^[A-Za-z0-9_-]{1,100}$/.test(id) ? path.join(DIR, `${id}.json`) : null)
 
@@ -44,6 +52,8 @@ function sessions() {
 function stream(req, res, file) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
   clients++
+  pages.add(res)
+  sampler.start()
   let mtime = 0
   const tick = () => {
     let st
@@ -57,7 +67,7 @@ function stream(req, res, file) {
   tick()
   const poll = setInterval(tick, POLL_MS)
   const beat = setInterval(() => res.write(': beat\n\n'), 15000)
-  req.on('close', () => { clearInterval(poll); clearInterval(beat); clients--; lastSeen = Date.now() })
+  req.on('close', () => { clearInterval(poll); clearInterval(beat); clients--; pages.delete(res); if (!clients) sampler.stop(); lastSeen = Date.now() })
 }
 
 const server = http.createServer((req, res) => {

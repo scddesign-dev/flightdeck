@@ -12,6 +12,7 @@ A live graph of your Claude Code agents, in your browser. See who spawned whom, 
 - **Context**: the Timeline shows how full the session's context window is, and a small fill bar for each agent: green, amber from 70%, red from 85%. These are local readings; they make no model request.
 - **Context tab**: the session's window as `/context` breaks it down: the grid, each category's tokens and share, and the heaviest memory files, MCP tools, custom agents, skills and system tools. It is estimated locally, as `/context` does, and refreshed when the window's fill changes; it makes no request. Click the Timeline's Context strip to open it.
 - **Agents**: every agent in a table, running ones first, coloured by outcome (blue running, green succeeded, red failed or killed), with model, time, tokens, context fill and cost.
+- **Computer resources**: a panel over the graph shows this computer's CPU, memory, disk activity and network traffic, each with a graph of the last minute, as Task Manager shows them. **PC: on/off** hides it. Disk, network and CPU speed need Windows in English; elsewhere it shows CPU and memory.
 - **Every session**: one page serves every session on the machine, and you pick one from the Session list.
 
 ## Install
@@ -40,7 +41,7 @@ Claude Code does not update plugins from this marketplace on its own until you t
 claude plugin update flightdeck@flightdeck
 ```
 
-Then run `/reload-plugins`, or start a new session.
+Then run `/reload-plugins`, or start a new session. A Flightdeck server that is already running keeps serving the old version until an hour after its last page closes. To switch now, end its `node` process (the one running `flightdeck-server.js`), then run `/flightdeck`.
 
 ## Use
 
@@ -62,8 +63,9 @@ Run the server by hand: `node server/flightdeck-server.js 4123 <snapshot folder>
 
 ## What it runs, and where your data goes
 
-- **Programs it starts**: the plugin's own `node server/flightdeck-server.js`, started detached. On Windows that is `powershell.exe Start-Process`; on macOS and Linux it is `sh -c 'nohup node …'`. To open the page in your default browser it runs `rundll32.exe url.dll,FileProtocolHandler <url>` on Windows and WSL, `open <url>` on macOS, or `xdg-open <url>` on Linux. It installs nothing, downloads nothing and runs no package launcher.
+- **Programs it starts**: the plugin's own `node server/flightdeck-server.js`, started detached. On Windows that is `powershell.exe Start-Process`; on macOS and Linux it is `sh -c 'nohup node …'`. To open the page in your default browser it runs `rundll32.exe url.dll,FileProtocolHandler <url>` on Windows and WSL, `open <url>` on macOS, or `xdg-open <url>` on Linux. On Windows, while a page is open, the server also runs `typeperf.exe` (part of Windows) to read the CPU, disk and network counters. It installs nothing, downloads nothing and runs no package launcher.
 - **What it reads**: your session's agents, prompts, tool calls with their arguments, messages between agents, agent outputs, model names and token and cost figures, as Claude Code reports them to the plugin's hooks.
+  The server also reads this computer's CPU, memory, disk and network use, with disk and network adapter names. Those readings go only to the open page: the last minute is held in memory and never written to disk.
 - **Where that goes**: into JSON files in the plugin's data folder on your machine, and to the page in your browser through the local server. That server listens on 127.0.0.1 only. Nothing is sent to any other machine or service.
 - **How long it is kept**: the server deletes a session's snapshot a week after it last changed. Uninstalling the plugin leaves its data folder until Claude Code removes it.
 - **Settings**: it changes no Claude Code settings or permissions.
@@ -71,6 +73,7 @@ Run the server by hand: `node server/flightdeck-server.js 4123 <snapshot folder>
 ## Limits
 
 - Port 4123 is fixed.
+- The network row shows only the busiest adapter. A disk or adapter added while a page is open appears after every Flightdeck page is closed and one is opened again.
 - A background task started by a subagent reports to that agent, not to the session. Such a task shows as "ended" once its agent ends, with no outcome.
 - Per-agent cost is the session total's change between model requests. Two agents finishing at the same instant can swap a few cents; the total is exact.
 
