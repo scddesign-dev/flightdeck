@@ -90,6 +90,17 @@
   .cx-list h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; }
   .cx-list span:first-child { direction: rtl; text-align: left; }
   #timeline .ctx { cursor: pointer; }
+  .ekb-cols { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .ekb-col { width: 380px; font-size: 12px; }
+  .ekb-col h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 4px; }
+  .ekb-col h3:first-child { margin-top: 0; }
+  .ekb-col ul { margin: 2px 0; padding-left: 16px; }
+  .ekb-rec { display: flex; gap: 8px; padding: 1px 0; }
+  .ekb-rec b { flex: none; font-weight: 600; }
+  .ekb-rec span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ekb-next { white-space: pre-wrap; background: #11151b; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); margin: 4px 0; }
+  .sev-critical, .sev-high { color: var(--fail); } .sev-medium { color: var(--msg); }
+  #ekbtab.due { border-color: var(--msg); }
   .bar .r { background: var(--run); } .bar .w { background: var(--msg); }
   /* graph: a dot grid that pans and zooms with the view (set from the script) */
   #stage { background-color: #0d0f13; background-image: radial-gradient(circle, #252c38 1.1px, transparent 1.4px); }
@@ -154,6 +165,7 @@
     <button role="tab" data-tab="files" aria-selected="false">Files</button>
     <button role="tab" data-tab="agents" aria-selected="false">Agents</button>
     <button role="tab" data-tab="context" aria-selected="false">Context</button>
+    <button role="tab" data-tab="ekb" aria-selected="false" id="ekbtab" title="This project's EKB: the latest handover and what waits for you" hidden>EKB</button>
     <input id="filter" placeholder="Filter transcript" aria-label="Filter transcript" hidden>
   </nav>
   <div class="tab" id="timeline"></div>
@@ -161,6 +173,7 @@
   <div class="tab" id="files" hidden></div>
   <div class="tab" id="agents" hidden></div>
   <div class="tab" id="context" hidden></div>
+  <div class="tab" id="ekb" hidden></div>
 </footer>
 <script>
 'use strict'
@@ -214,6 +227,7 @@ function connect(id) {
   es.onerror = () => { setLive(false); resources([]) } // no readings: no stale panel
   es.addEventListener('stats', m => resources(JSON.parse(m.data)))
   es.onmessage = m => { try { apply(JSON.parse(m.data)) } catch (err) { console.error(err) } }
+  ekbData = null; loadEkb()
 }
 function setLive(on) { $('live').classList.toggle('on', on); $('live').lastElementChild.textContent = on ? 'live' : 'reconnecting' }
 $('session').onchange = e => connect(e.target.value)
@@ -769,7 +783,53 @@ function files() {
     return row
   }))
 }
-function footer() { if (!snap) return; ({ timeline, transcript, files, agents, context })[tab]() }
+// --- EKB tab: shown only when the session's folder is in an EKB project ---------
+let ekbData = null
+// How many records wait for the owner: reviews, risks due, decisions and records left proposed.
+const ekbNeeds = d => (d && d.project ? d.review.length + d.due.length + d.awaiting.length + d.stranded.length : 0)
+async function loadEkb() {
+  const id = $('session').value
+  const d = id ? await fetch('/ekb?session=' + encodeURIComponent(id)).then(r => r.json()).catch(() => null) : null
+  if (id !== $('session').value) return // the session changed meanwhile
+  ekbData = d
+  const t = $('ekbtab'), n = ekbNeeds(d)
+  t.hidden = !(d && (d.project || d.error))
+  t.textContent = n ? `EKB (${n})` : 'EKB'
+  t.classList.toggle('due', n > 0)
+  if (t.hidden && tab === 'ekb') document.querySelector('[data-tab=timeline]').click()
+  else if (tab === 'ekb') ekb()
+}
+function ekb() {
+  const d = ekbData, box = $('ekb')
+  if (!d) { box.replaceChildren(el('p', { class: 'muted' }, 'Reading the EKB...')); return }
+  if (d.error) { box.replaceChildren(el('p', { class: 'k-err' }, `The EKB could not be read: ${d.error}`)); return }
+  const rec = (r, cls = '') => { const x = el('div', { class: 'ekb-rec', title: `${r.ref} ${r.title}` }); x.append(el('b', { class: cls }, r.ref), el('span', {}, r.title)); return x }
+  const group = (name, list, none, hint) => [el('h3', {}, `${name}${list.length ? ` (${list.length})` : ''}`),
+    ...(list.length ? [...list.map(r => rec(r)), ...(hint ? [el('div', { class: 'muted' }, hint)] : [])] : [el('div', { class: 'muted' }, none)])]
+  const h = d.handoff, left = el('div', { class: 'ekb-col' })
+  left.append(el('h3', {}, 'Latest handover'))
+  if (h) {
+    left.append(rec(h), el('div', { class: 'ekb-next' }, `Next step: ${h.next || '(none recorded)'}`))
+    if (h.blockers.length) { const u = el('ul'); u.append(...h.blockers.map(b => el('li', { class: 'k-err' }, b))); left.append(el('div', { class: 'muted' }, 'Blocked by'), u) }
+    if (h.outstanding.length) { const u = el('ul'); u.append(...h.outstanding.map(o => el('li', {}, o))); left.append(el('div', { class: 'muted' }, 'Outstanding'), u) }
+  } else left.append(el('div', { class: 'muted' }, 'No open handoff.'))
+  const mid = el('div', { class: 'ekb-col' })
+  mid.append(...group('Waiting for your review', d.review, 'Nothing to review.', 'Mark one reviewed at the Claude Code prompt: ! ekb review <ref>'),
+    ...group('Risks due for review', d.due, 'None due.'),
+    ...group('Waiting for your decision', d.awaiting, 'Nothing waiting.'),
+    ...group('Left proposed', d.stranded, 'None.', 'Proposed but not tagged awaiting-owner: decide them, or ask Claude to tag them.'),
+    ...group('Blocking test preconditions', d.preconditions, 'None.'))
+  const right = el('div', { class: 'ekb-col' })
+  right.append(el('h3', {}, `Open issues (${d.issuesTotal})`), ...(d.issues.length ? d.issues.map(r => rec(r, 'sev-' + (r.severity || 'none'))) : [el('div', { class: 'muted' }, 'No open issues.')]))
+  if (d.issuesTotal > d.issues.length) right.append(el('div', { class: 'muted' }, `and ${d.issuesTotal - d.issues.length} more`))
+  const head = el('div', { class: 'ctx' })
+  head.append(el('b', {}, `EKB · ${d.project.name}`), el('span', { class: 'muted' }, `${d.project.id} · read-only, refreshed every 30 s`))
+  const cols = el('div', { class: 'ekb-cols' })
+  cols.append(left, mid, right)
+  box.replaceChildren(head, cols)
+}
+
+function footer() { if (!snap) return; ({ timeline, transcript, files, agents, context, ekb })[tab]() }
 
 // --- applying a snapshot ----------------------------------------------------
 function apply(s) {
@@ -819,6 +879,7 @@ function background() {
 // Durations and the timeline move without events.
 setInterval(() => { if (snap) { draw(new Set()); footer(); background() } }, 2000)
 setInterval(async () => { const cur = $('session').value; await loadSessions(); $('session').value = cur }, 15000)
+setInterval(loadEkb, 30000)
 loadSessions().then(connect)
 </script>
 </body>

@@ -33,6 +33,15 @@ test('a snapshot with no session start uses its earliest activity', () => {
   assert.strictEqual(startOf(snap([main(0)], [])), 9000, 'nothing recorded: the time it was written')
 })
 
+test('the EKB tab counts what waits for the owner, not handoffs, preconditions or issues', () => {
+  const ekbNeeds = helper('ekbNeeds')
+  assert.strictEqual(ekbNeeds(null), 0)
+  assert.strictEqual(ekbNeeds({ project: null }), 0)
+  assert.strictEqual(ekbNeeds({ error: 'x' }), 0)
+  const d = { project: {}, review: [1, 2], due: [3], awaiting: [4], stranded: [5], preconditions: [6], issues: [7] }
+  assert.strictEqual(ekbNeeds(d), 5)
+})
+
 test('a card shows its time and cost even when the rest is cut off', () => {
   const clip = helper('clip')
   const cardMeta = helper('cardMeta')

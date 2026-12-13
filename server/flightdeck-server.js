@@ -8,6 +8,7 @@ const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const { createSampler } = require('./stats')
+const { createEkb } = require('./ekb')
 
 const PORT = Number(process.argv[2]) || 4123
 const DIR = process.argv[3]
@@ -27,6 +28,7 @@ const sampler = createSampler(history => {
   for (const res of pages) res.write(msg)
 })
 
+const ekb = createEkb()
 const fileOf = id => (/^[A-Za-z0-9_-]{1,100}$/.test(id) ? path.join(DIR, `${id}.json`) : null)
 
 function sessions() {
@@ -91,6 +93,14 @@ const server = http.createServer((req, res) => {
     const file = fileOf(url.searchParams.get('session') || '')
     if (!file) { res.writeHead(400); return res.end('bad session') }
     return stream(req, res, file)
+  }
+  // The session's EKB project, read in the session's own folder.
+  if (url.pathname === '/ekb') {
+    const file = fileOf(url.searchParams.get('session') || '')
+    let cwd
+    try { cwd = JSON.parse(fs.readFileSync(file, 'utf8')).session.cwd } catch {}
+    if (!cwd) { res.writeHead(404); return res.end() }
+    return ekb(cwd).then(data => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)) })
   }
   res.writeHead(404)
   res.end()
