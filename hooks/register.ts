@@ -73,19 +73,53 @@ export function openArgv(platform: string, url: string): string[] {
   return ['xdg-open', url]
 }
 
+// The command that ends the server with this process id.
+export function killArgv(platform: string, pid: number): string[] {
+  return platform === 'windows' ? ['taskkill', '/PID', String(pid), '/F'] : ['kill', String(pid)]
+}
+
+// The server reports its path in the platform's form; Windows paths ignore case.
+export const sameFile = (a: string, b: string) => slash(a).toLowerCase() === slash(b).toLowerCase()
+
+const up = ($: EngineInterface) => $.http.fetch(`${FLOW_URL}ping`).then(r => r.ok, () => false)
+const wait = ($: EngineInterface) => new Promise<void>(r => $.clock.after(100, () => r()))
+const serverScript = ($: EngineInterface) => slash(`${$.plugin.root}/server/flightdeck-server.js`)
+
+// Once per module load (a session start, a /reload-plugins): a server running another
+// version's script is ended, so an update shows without waiting for its idle exit.
+// An open page reconnects by itself, so the new server starts at once when one was open.
+// ponytail: servers before 0.5.1 report no pid and are left to their idle exit
+let freshness: Promise<void> | undefined
+const ensureFresh = ($: EngineInterface) => (freshness ??= replaceStale($).catch(err =>
+  $.ui.log(`flightdeck: old server not replaced: ${String(err)}`, { to: 'debug' })))
+
+async function replaceStale($: EngineInterface) {
+  const s = await $.http.fetch(`${FLOW_URL}status`)
+    .then(r => JSON.parse(r.text) as { clients?: number; pid?: number; script?: string }, () => undefined)
+  if (!s?.pid || !s.script || sameFile(s.script, serverScript($))) return
+  const { platform = 'unknown' } = await $.session.info()
+  await $.process.run(killArgv(platform, s.pid))
+  for (let i = 0; i < 30 && (await up($)); i++) await wait($)
+  if (s.clients) await startServer($, platform)
+}
+
+// Starts the browser view's server unless one answers already.
+async function startServer($: EngineInterface, platform: string) {
+  if (await up($)) return
+  await $.process.run(serverArgv(platform, serverScript($), await liveDir($)))
+  let i = 0
+  while (!(await up($))) {
+    if (++i > 30) throw new Error(`the server did not answer on port ${FLOW_PORT}; is Node.js 18 or later on your PATH?`)
+    await wait($)
+  }
+}
+
 // Starts the browser view's server unless one answers already, then opens the page;
 // with onlyIfNoPage, only when no page is open (one page serves every session).
 async function openFlow($: EngineInterface, onlyIfNoPage = false) {
   const { platform = 'unknown' } = await $.session.info()
-  const up = () => $.http.fetch(`${FLOW_URL}ping`).then(r => r.ok, () => false)
-  if (!(await up())) {
-    await $.process.run(serverArgv(platform, slash(`${$.plugin.root}/server/flightdeck-server.js`), await liveDir($)))
-    let i = 0
-    while (!(await up())) {
-      if (++i > 30) throw new Error(`the server did not answer on port ${FLOW_PORT}; is Node.js 18 or later on your PATH?`)
-      await new Promise<void>(r => $.clock.after(100, () => r()))
-    }
-  }
+  await ensureFresh($)
+  await startServer($, platform)
   await writeSnapshot($)
   if (onlyIfNoPage) {
     // An answer that is not the count (an older server) counts as no page open.
@@ -115,6 +149,7 @@ async function autoOpen($: EngineInterface) {
 function startTimers($: EngineInterface) {
   if (timersStarted) return
   timersStarted = true
+  void ensureFresh($)
   $.command.register({ name: 'flightdeck', description: 'Open the live agent graph in your browser: agents, tool calls, messages, timeline, files' })
     .catch(err => $.ui.log(`flightdeck: /flightdeck was not registered: ${String(err)}`))
   // ponytail: 2s poll of the agent list and the session's context fill; both are

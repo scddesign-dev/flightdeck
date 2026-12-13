@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { openArgv, serverArgv } from './register'
+import { killArgv, openArgv, sameFile, serverArgv } from './register'
 
 // The test runner has timers; the engine's types (no DOM, no Node) do not declare them.
 declare function setTimeout(fn: (value?: unknown) => void, ms: number): unknown
@@ -111,13 +111,15 @@ test('the page opens in the default browser on every platform', () => {
   expect(openArgv('linux', url)).toEqual(['xdg-open', url])
 })
 
-const flowCommand = async ($: any, on: any, serverUp: boolean[], platform = 'windows') => {
+// status: what the running server's /status answers; none means no server answers it.
+const flowCommand = async ($: any, on: any, serverUp: boolean[], platform = 'windows', status?: object) => {
   const runs: string[][] = []
   let pings = 0
   base(on, platform)
   on('clock.now', () => ({ value: 1 }))
   on('fs.write', () => ({ value: undefined }))
   on('http.fetch', (_: unknown, e: any) => {
+    if (e.url.endsWith('/status')) return status ? { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(status) } } : { deny: 'ECONNREFUSED' }
     expect(e.url).toBe('http://127.0.0.1:4123/ping')
     if (!serverUp[Math.min(pings++, serverUp.length - 1)]) return { deny: 'ECONNREFUSED' }
     return { value: { status: 200, ok: true, headers: {}, text: 'ok' } }
@@ -147,6 +149,32 @@ test('/flightdeck says so when the server never answers', async ($, on) => {
   expect(res.text).toMatch(/could not start: .*Node\.js/)
   // Only the start was tried: no page opened onto nothing.
   expect(runs.length).toBe(1)
+})
+
+test('a server running another version is ended, and this version started for its open page', async ($, on) => {
+  // pings: old server answers, then is gone after the kill, then the new one answers
+  const { runs } = await flowCommand($, on, [true, false, false, true], 'windows', { clients: 1, pid: 4242, script: 'C:\\cache\\flightdeck\\0.4.0\\server\\flightdeck-server.js' })
+  expect(runs[0]).toEqual(['taskkill', '/PID', '4242', '/F'])
+  expect(runs[1]![0]).toBe('powershell.exe')
+  expect(runs[2]).toEqual(OPEN)
+  expect(runs.length).toBe(3)
+})
+
+test('a server running this version is kept, whatever the case and slashes of its path', async ($, on) => {
+  const { runs } = await flowCommand($, on, [false, true], 'macos')
+  const script = runs[0]![3]!
+  expect(sameFile(script.replace(/\//g, '\\').toUpperCase(), script)).toBe(true)
+  expect(sameFile('C:\\cache\\flightdeck\\0.4.0\\server\\flightdeck-server.js', script)).toBe(false)
+})
+
+test('an older server that reports no pid is left alone', async ($, on) => {
+  const { runs } = await flowCommand($, on, [true], 'windows', { clients: 1 })
+  expect(runs).toEqual([OPEN])
+})
+
+test('the kill command fits the platform', () => {
+  expect(killArgv('windows', 7)).toEqual(['taskkill', '/PID', '7', '/F'])
+  expect(killArgv('macos', 7)).toEqual(['kill', '7'])
 })
 
 // A session's turns, with a server that answers and `pages` browser pages open.

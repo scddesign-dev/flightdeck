@@ -42,7 +42,7 @@ Claude Code does not update plugins from this marketplace on its own until you t
 claude plugin update flightdeck@flightdeck
 ```
 
-Then run `/reload-plugins`, or start a new session. A Flightdeck server that is already running keeps serving the old version until an hour after its last page closes. To switch now, end its `node` process (the one running `flightdeck-server.js`), then run `/flightdeck`.
+Then run `/reload-plugins`, or start a new session. On its next turn the session ends a Flightdeck server that runs another version and, if a page was open, starts the new one; reload the page to get the new page code. A server from 0.5.0 or earlier does not say which version it runs: end its `node` process (the one running `flightdeck-server.js`) by hand once, then run `/flightdeck`.
 
 ## Use
 
@@ -64,7 +64,7 @@ Run the server by hand: `node server/flightdeck-server.js 4123 <snapshot folder>
 
 ## What it runs, and where your data goes
 
-- **Programs it starts**: the plugin's own `node server/flightdeck-server.js`, started detached. On Windows that is `powershell.exe Start-Process`; on macOS and Linux it is `sh -c 'nohup node …'`. To open the page in your default browser it runs `rundll32.exe url.dll,FileProtocolHandler <url>` on Windows and WSL, `open <url>` on macOS, or `xdg-open <url>` on Linux. On Windows, while a page is open, the server also runs `typeperf.exe` (part of Windows) to read the CPU, disk and network counters. For the EKB tab it runs `node server/ekb-read.mjs` in the session's folder, which loads the installed `ekb` package's read functions. It installs nothing, downloads nothing and runs no package launcher.
+- **Programs it starts**: the plugin's own `node server/flightdeck-server.js`, started detached. On Windows that is `powershell.exe Start-Process`; on macOS and Linux it is `sh -c 'nohup node …'`. When a session loads the plugin and finds a Flightdeck server running another version's script, it ends that server by the process id the server reports: `taskkill /PID <pid> /F` on Windows, `kill <pid>` elsewhere. To open the page in your default browser it runs `rundll32.exe url.dll,FileProtocolHandler <url>` on Windows and WSL, `open <url>` on macOS, or `xdg-open <url>` on Linux. On Windows, while a page is open, the server also runs `typeperf.exe` (part of Windows) to read the CPU, disk and network counters. For the EKB tab it runs `node server/ekb-read.mjs` in the session's folder, which loads the installed `ekb` package's read functions. It installs nothing, downloads nothing and runs no package launcher.
 - **What it reads**: your session's agents, prompts, tool calls with their arguments, messages between agents, agent outputs, model names and token and cost figures, as Claude Code reports them to the plugin's hooks.
   The server also reads this computer's CPU, memory, disk and network use, with disk and network adapter names. Those readings go only to the open page: the last minute is held in memory and never written to disk.
 - **Where that goes**: into JSON files in the plugin's data folder on your machine, and to the page in your browser through the local server. That server listens on 127.0.0.1 only. Nothing is sent to any other machine or service.

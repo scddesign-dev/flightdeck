@@ -77,9 +77,10 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   if (url.pathname === '/ping') return res.end('ok')
   // How many pages are open: a session that starts opens one only when none is.
+  // pid and script: a plugin loaded from another version replaces this server.
   if (url.pathname === '/status') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    return res.end(JSON.stringify({ clients }))
+    return res.end(JSON.stringify({ clients, pid: process.pid, script: __filename }))
   }
   if (url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
