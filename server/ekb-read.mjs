@@ -1,8 +1,8 @@
 // What a session's EKB project asks of its owner, as JSON on stdout: the latest open
 // handoff, records waiting for the owner, blocking test preconditions, security findings, open issues and debt.
 // Read-only: it calls the EKB package's own read functions and writes nothing.
-// Usage: node ekb-read.mjs <file URL of the ekb package's dist folder> <session folder>
-const [dist, cwd] = process.argv.slice(2)
+// Usage: node ekb-read.mjs <file URL of the ekb package's dist folder> <session folder> [ref: print that one record, whole]
+const [dist, cwd, ref] = process.argv.slice(2)
 const load = p => import(new URL(p, dist.endsWith('/') ? dist : dist + '/'))
 const OPEN = ['open', 'investigating', 'confirmed', 'in_progress', 'reopened']
 const RANK = { critical: 0, high: 1, medium: 2, low: 3 }
@@ -15,7 +15,7 @@ try {
   const { searchRecords, getRecord } = await load('services/read.js')
   const { reviewLists, strandedProposed } = await load('services/review.js')
   const { reviewDue } = await load('services/admin.js')
-  const out = inContext(cwd, ctx => {
+  const out = inContext(cwd, ctx => ref ? getRecord(ctx, { ref, full: true }) : (() => {
     const handoffs = searchRecords(ctx, { categories: ['handoff'], status: ['open'], limit: 40 }).results
     const newest = handoffs.filter(h => h.scope !== 'global').sort((a, b) => num(b.ref) - num(a.ref))[0]
     const h = newest && getRecord(ctx, { ref: newest.ref, full: true })
@@ -43,7 +43,7 @@ try {
       issues: issues.list, issuesTotal: issues.total,
       debt: debt.list, debtTotal: debt.total,
     }
-  })
+  })())
   process.stdout.write(JSON.stringify(out))
 } catch (e) {
   // No EKB project in this folder is not an error: the page shows no EKB tab.

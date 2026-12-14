@@ -101,6 +101,11 @@
   .ekb-next { white-space: pre-wrap; background: #11151b; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); margin: 4px 0; }
   .sev-critical, .sev-high { color: var(--fail); } .sev-medium { color: var(--msg); }
   #ekbtab.due { border-color: var(--msg); }
+  .ekb-rec { cursor: pointer; } .ekb-rec:hover { background: #1c222c; }
+  #ekbdlg { width: min(760px, 90vw); max-height: 80vh; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; font-size: 12px; }
+  #ekbdlg::backdrop { background: rgba(0, 0, 0, .55); }
+  #ekbdlg dt { color: var(--dim); margin-top: 8px; text-transform: capitalize; }
+  #ekbdlg dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .bar .r { background: var(--run); } .bar .w { background: var(--msg); }
   /* graph: a dot grid that pans and zooms with the view (set from the script) */
   #stage { background-color: #0d0f13; background-image: radial-gradient(circle, #252c38 1.1px, transparent 1.4px); }
@@ -175,6 +180,7 @@
   <div class="tab" id="context" hidden></div>
   <div class="tab" id="ekb" hidden></div>
 </footer>
+<dialog id="ekbdlg" aria-label="EKB record"></dialog>
 <script>
 'use strict'
 const NS = 'http://www.w3.org/2000/svg'
@@ -803,7 +809,12 @@ function ekb() {
   const d = ekbData, box = $('ekb')
   if (!d) { box.replaceChildren(el('p', { class: 'muted' }, 'Reading the EKB...')); return }
   if (d.error) { box.replaceChildren(el('p', { class: 'k-err' }, `The EKB could not be read: ${d.error}`)); return }
-  const rec = (r, cls = '') => { const x = el('div', { class: 'ekb-rec', title: `${r.ref} ${r.title}` }); x.append(el('b', { class: cls }, r.ref), el('span', {}, r.title)); return x }
+  const rec = (r, cls = '') => {
+    const x = el('div', { class: 'ekb-rec', title: `${r.ref} ${r.title}`, role: 'button', tabindex: '0' }); x.append(el('b', { class: cls }, r.ref), el('span', {}, r.title))
+    x.onclick = () => ekbRecord(r.ref)
+    x.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ekbRecord(r.ref) } }
+    return x
+  }
   const group = (name, list, none, hint) => [el('h3', {}, `${name}${list.length ? ` (${list.length})` : ''}`),
     ...(list.length ? [...list.map(r => rec(r)), ...(hint ? [el('div', { class: 'muted' }, hint)] : [])] : [el('div', { class: 'muted' }, none)])]
   const h = d.handoff, left = el('div', { class: 'ekb-col' })
@@ -831,6 +842,22 @@ function ekb() {
   const cols = el('div', { class: 'ekb-cols' })
   cols.append(left, mid, right)
   box.replaceChildren(head, cols)
+}
+
+// A record's fields for its popup, empty ones left out; lists and objects as indented JSON.
+const ekbFields = r => Object.entries(r || {}).filter(([k, v]) => !['ref', 'title', 'id', 'rid', 'fingerprint', 'contentSha', 'extText'].includes(k) && v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([k, v]) => [k.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v)])
+// One record, whole, in a popup; Escape or a click outside it closes it.
+async function ekbRecord(ref) {
+  const dlg = $('ekbdlg'), close = el('button', { style: 'float:right' }, 'Close')
+  close.onclick = () => dlg.close()
+  dlg.replaceChildren(close, el('p', { class: 'muted' }, `Reading ${ref}...`))
+  dlg.onclick = e => { if (e.target === dlg) dlg.close() }
+  if (!dlg.open) dlg.showModal()
+  const r = await fetch(`/ekb?session=${encodeURIComponent($('session').value)}&ref=${encodeURIComponent(ref)}`).then(x => x.json()).catch(() => null)
+  if (!r || r.error) { dlg.replaceChildren(close, el('p', { class: 'k-err' }, `${ref} could not be read: ${r ? r.error : 'no answer'}`)); return }
+  const dl = el('dl')
+  for (const [k, v] of ekbFields(r)) dl.append(el('dt', {}, k), el('dd', {}, v))
+  dlg.replaceChildren(close, el('h3', { style: 'margin:0 0 4px' }, `${r.ref || ref} ${r.title || ''}`), dl)
 }
 
 function footer() { if (!snap) return; ({ timeline, transcript, files, agents, context, ekb })[tab]() }

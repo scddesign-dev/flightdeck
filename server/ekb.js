@@ -27,17 +27,19 @@ function findEkb(dirs = (process.env.PATH || '').split(path.delimiter)) {
 
 function createEkb(dist = findEkb(), reader = READER) {
   const cache = new Map()
-  const run = cwd => new Promise(resolve => {
+  const run = (cwd, ref) => new Promise(resolve => {
     if (!dist) return resolve({ project: null })
-    execFile(process.execPath, [reader, pathToFileURL(dist).href, cwd], { timeout: 10000, windowsHide: true, maxBuffer: 4 << 20 }, (err, stdout) => {
+    execFile(process.execPath, [reader, pathToFileURL(dist).href, cwd, ...(ref ? [ref] : [])], { timeout: 10000, windowsHide: true, maxBuffer: 4 << 20 }, (err, stdout) => {
       try { resolve(JSON.parse(stdout)) } catch { resolve({ error: err ? err.message.split('\n')[0] : 'no answer from the EKB' }) }
     })
   })
-  return cwd => {
-    const hit = cache.get(cwd)
+  // With a ref: that one record, whole, for the page's record popup.
+  return (cwd, ref) => {
+    const key = ref ? cwd + '\0' + ref : cwd
+    const hit = cache.get(key)
     if (hit && Date.now() - hit.at < FRESH_MS) return hit.value
-    const value = run(cwd)
-    cache.set(cwd, { at: Date.now(), value })
+    const value = run(cwd, ref)
+    cache.set(key, { at: Date.now(), value })
     return value
   }
 }

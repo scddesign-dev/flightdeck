@@ -79,3 +79,11 @@ test('one read per folder while it is fresh', async () => {
   assert.strictEqual(read('a'), read('a'))
   assert.notStrictEqual(read('a'), read('b'))
 })
+
+test('with a ref, reads that one record whole for the popup', async () => {
+  const read = createEkb(fakeEkb(PROJECT))
+  const r = await read(process.cwd(), 'OI-2')
+  assert.strictEqual(r.ref, 'OI-2')
+  assert.strictEqual(r.ext.next_action, 'Deploy when asked', 'the full record, not the list item')
+  assert.notStrictEqual(read('a', 'OI-2'), read('a'), 'a record is not served from the folder\'s cached summary')
+})

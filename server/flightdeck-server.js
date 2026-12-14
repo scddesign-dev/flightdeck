@@ -100,8 +100,9 @@ const server = http.createServer((req, res) => {
     const file = fileOf(url.searchParams.get('session') || '')
     let cwd
     try { cwd = JSON.parse(fs.readFileSync(file, 'utf8')).session.cwd } catch {}
-    if (!cwd) { res.writeHead(404); return res.end() }
-    return ekb(cwd).then(data => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)) })
+    const ref = url.searchParams.get('ref') || undefined
+    if (!cwd || (ref && !/^[\w:.-]{1,80}$/.test(ref))) { res.writeHead(404); return res.end() }
+    return ekb(cwd, ref).then(data => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)) })
   }
   res.writeHead(404)
   res.end()

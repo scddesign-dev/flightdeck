@@ -50,3 +50,10 @@ test('a card shows its time and cost even when the rest is cut off', () => {
   assert.ok(line.startsWith('11h 43m · $103.16 · opus-5-5 medium'), line)
   assert.strictEqual(cardMeta({ type: 'session' }, undefined, '5s', ''), '5s · session')
 })
+
+test('the record popup lists every filled field, lists and objects as JSON', () => {
+  const ekbFields = helper('ekbFields')
+  assert.deepStrictEqual(ekbFields({ ref: 'OI-2', title: 't', rid: 'x', extText: 'dup', status: 'open', next_action: 'x', reviewState: 'unreviewed', tags: [], summary: '', severity: null, ext: { a: 1 } }),
+    [['status', 'open'], ['next action', 'x'], ['review state', 'unreviewed'], ['ext', '{\n  "a": 1\n}']])
+  assert.deepStrictEqual(ekbFields(null), [])
+})
