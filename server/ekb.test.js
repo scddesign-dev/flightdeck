@@ -16,12 +16,11 @@ function fakeEkb(runJs) {
   put('services/read.js', `
     const recs = {
       handoff: [{ ref: 'HO-2', title: 'older', scope: 'project' }, { ref: 'HO-10', title: 'newest', scope: 'project' }, { ref: 'global:HO-99', title: 'other project', scope: 'global' }],
-      issues: [{ ref: 'OI-5', title: 'low one', severity: 'low' }, { ref: 'OI-9', title: 'no severity' }, { ref: 'SF-3', title: 'high one', severity: 'high' }, { ref: 'OI-2', title: 'medium one', severity: 'medium' }],
       tagged: [{ ref: 'DEC-4', title: 'waits', status: 'proposed' }, { ref: 'DEC-1', title: 'decided since', status: 'accepted' }],
     }
     export const searchRecords = (ctx, a) => {
-      const results = a.tags ? recs.tagged : a.categories[0] === 'handoff' ? recs.handoff : recs.issues
-      return { results, total: a.categories?.[0] === 'open_issue' ? 60 : results.length }
+      const results = a.tags ? recs.tagged : recs.handoff
+      return { results, total: results.length }
     }
     export const getRecord = (ctx, a) => ({ ref: a.ref, title: 'newest', updatedAt: 't', ext: { next_action: 'Deploy when asked', blockers: ['owner'], outstanding: ['staging'] } })`)
   put('services/review.js', `
@@ -30,8 +29,15 @@ function fakeEkb(runJs) {
   put('services/admin.js', `export const reviewDue = () => ({ expired_now: [{ ref: 'RISK-2', title: 'expired' }], items: [] })`)
   return dist
 }
-const PROJECT = `export const inContext = (cwd, fn) => fn({ project: { loc: { marker: { id: 'demo-abcdef', name: 'Demo' } },
-  db: { prepare: () => ({ all: () => [{ ref: 'PC-1', title: 'needs MySQL' }] }) } } })`
+// Open records by category, as the project database returns them: unsorted, the most serious last.
+const ROWS = {
+  open_issue: [...Array.from({ length: 45 }, (_, i) => ({ ref: 'OI-' + (100 + i), title: 'recent low', severity: 'low' })), { ref: 'OI-9', title: 'no severity', severity: null }, { ref: 'OI-2', title: 'old medium', severity: 'medium' }],
+  security_finding: [{ ref: 'SF-3', title: 'high one', severity: 'high' }, { ref: 'SF-1', title: 'old critical', severity: 'critical' }],
+  debt: [{ ref: 'TD-7', title: 'later', severity: null }, { ref: 'TD-3', title: 'big one', severity: 'high' }],
+}
+const PROJECT = `const ROWS = ${JSON.stringify(ROWS)}
+export const inContext = (cwd, fn) => fn({ project: { loc: { marker: { id: 'demo-abcdef', name: 'Demo' } },
+  db: { prepare: sql => ({ all: cat => sql.includes('test_precondition') ? [{ ref: 'PC-1', title: 'needs MySQL' }] : ROWS[cat] }) } } })`
 
 test('reads the newest handoff, what waits for the owner and the open issues by severity', async () => {
   const d = await createEkb(fakeEkb(PROJECT))(process.cwd())
@@ -44,8 +50,12 @@ test('reads the newest handoff, what waits for the owner and the open issues by 
   assert.deepStrictEqual(d.awaiting.map(r => r.ref), ['DEC-4'], 'a tagged record already decided no longer waits')
   assert.deepStrictEqual(d.stranded.map(r => r.ref), ['LL-3'])
   assert.deepStrictEqual(d.preconditions.map(r => r.ref), ['PC-1'])
-  assert.deepStrictEqual(d.issues.map(r => r.ref), ['SF-3', 'OI-2', 'OI-5', 'OI-9'])
-  assert.strictEqual(d.issuesTotal, 60)
+  assert.strictEqual(d.issues[0].ref, 'OI-2', 'the most serious issue shows first, however long ago it changed')
+  assert.strictEqual(d.issues.length, 40)
+  assert.strictEqual(d.issuesTotal, 47)
+  assert.deepStrictEqual(d.security.map(r => r.ref), ['SF-1', 'SF-3'], 'security findings in their own list, by severity')
+  assert.strictEqual(d.securityTotal, 2)
+  assert.deepStrictEqual(d.debt.map(r => r.ref), ['TD-3', 'TD-7'], 'open debt, by severity')
 })
 
 test('a folder outside any EKB project has no tab; a broken EKB says why', async () => {

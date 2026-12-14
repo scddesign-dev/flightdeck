@@ -820,8 +820,12 @@ function ekb() {
     ...group('Left proposed', d.stranded, 'None.', 'Proposed but not tagged awaiting-owner: decide them, or ask Claude to tag them.'),
     ...group('Blocking test preconditions', d.preconditions, 'None.'))
   const right = el('div', { class: 'ekb-col' })
-  right.append(el('h3', {}, `Open issues (${d.issuesTotal})`), ...(d.issues.length ? d.issues.map(r => rec(r, 'sev-' + (r.severity || 'none'))) : [el('div', { class: 'muted' }, 'No open issues.')]))
-  if (d.issuesTotal > d.issues.length) right.append(el('div', { class: 'muted' }, `and ${d.issuesTotal - d.issues.length} more`))
+  const ranked = (name, list, total, none) => [el('h3', {}, `${name} (${total})`),
+    ...(list.length ? list.map(r => rec(r, 'sev-' + (r.severity || 'none'))) : [el('div', { class: 'muted' }, none)]),
+    ...(total > list.length ? [el('div', { class: 'muted' }, `and ${total - list.length} more`)] : [])]
+  right.append(...ranked('Security findings', d.security, d.securityTotal, 'No open security findings.'),
+    ...ranked('Open issues', d.issues, d.issuesTotal, 'No open issues.'),
+    ...ranked('Technical debt', d.debt, d.debtTotal, 'No open debt.'))
   const head = el('div', { class: 'ctx' })
   head.append(el('b', {}, `EKB · ${d.project.name}`), el('span', { class: 'muted' }, `${d.project.id} · read-only, refreshed every 30 s`))
   const cols = el('div', { class: 'ekb-cols' })
